@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Gera o orcamento executivo detalhado - Projeto Jaqueline e Henrique."""
 import openpyxl
+from openpyxl.comments import Comment
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
@@ -17,10 +18,14 @@ C_TOT = "D9E2EC"
 C_EST = "FFF4CE"
 C_OPT = "FBE4E4"
 
+# 13 colunas, largura total ~214 unidades (~1.500 px): cabe inteiro a 100% numa tela 1920x1080.
+# O link da cotação virou hyperlink no nome do fornecedor e a observação virou comentário de
+# mouse na célula da descrição — nenhum conteúdo se perdeu, ver aba 19 para os links completos.
 HEADERS = ["Item", "Ambiente", "Descrição / Especificação", "Ref. proj.", "Un", "Qtd",
            "R$ Unit Material", "R$ Total Material", "R$ Unit M.O.", "R$ Total M.O.",
-           "R$ Total Item", "Fornecedor / Loja", "Link da cotação", "Base do preço", "Observação"]
-WIDTHS = [6, 18, 58, 11, 7, 9, 15, 16, 14, 15, 15, 24, 52, 15, 46]
+           "R$ Total Item", "Fornecedor / Loja", "Base do preço"]
+WIDTHS = [5, 16, 62, 8, 5, 8, 14, 15, 13, 14, 15, 26, 13]
+LARGURA_MAX = 225  # unidades; acima disso a aba passa a exigir rolagem horizontal em 1920px
 
 thin = Side(style="thin", color="B0BEC5")
 BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
@@ -81,25 +86,32 @@ def make_sheet(name, titulo, rows, resumo_label=None, grupo="PRINCIPAL"):
         ws.cell(row=r, column=10, value="=F{0}*I{0}".format(r))
         ws.cell(row=r, column=11, value="=H{0}+J{0}".format(r))
         ws.cell(row=r, column=12, value=loja)
-        if link:
-            ws.cell(row=r, column=13, value=link)
-            ws.cell(row=r, column=13).font = Font(name=FONT, size=8, color="0563C1", underline="single")
-            ws.cell(row=r, column=13).hyperlink = link
-        ws.cell(row=r, column=14, value=base)
-        ws.cell(row=r, column=15, value=obs)
+        ws.cell(row=r, column=13, value=base)
 
         for i in range(1, len(HEADERS) + 1):
             c = ws.cell(row=r, column=i)
             c.border = BORDER
-            if c.font.color is None or i != 13:
-                c.font = Font(name=FONT, size=9)
-            c.alignment = Alignment(vertical="top", wrap_text=(i in (3, 12, 15)))
-        for i in (6,):
-            ws.cell(row=r, column=i).number_format = NUM
+            c.font = Font(name=FONT, size=9)
+            c.alignment = Alignment(vertical="top", wrap_text=(i in (3, 12)))
+        ws.cell(row=r, column=6).number_format = NUM
         for i in (7, 8, 9, 10, 11):
             ws.cell(row=r, column=i).number_format = BRL
+
+        # link da cotação vai no nome do fornecedor, para não gastar uma coluna inteira
+        if link:
+            cl = ws.cell(row=r, column=12)
+            cl.hyperlink = link
+            cl.font = Font(name=FONT, size=9, color="0563C1", underline="single")
+
+        # observação vira comentário: aparece o triângulo vermelho e o texto ao passar o mouse
+        if obs:
+            cm = Comment(obs, "Orçamento")
+            cm.width = 380
+            cm.height = max(70, 20 + 13 * (len(obs) // 45 + 1))
+            ws.cell(row=r, column=3).comment = cm
+
         if base and base.startswith("Estimativa"):
-            ws.cell(row=r, column=14).fill = PatternFill("solid", fgColor=C_EST)
+            ws.cell(row=r, column=13).fill = PatternFill("solid", fgColor=C_EST)
         r += 1
 
     last = r - 1
@@ -120,6 +132,13 @@ def make_sheet(name, titulo, rows, resumo_label=None, grupo="PRINCIPAL"):
     for i, w in enumerate(WIDTHS, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = "A5"
+    assert sum(WIDTHS) <= LARGURA_MAX, "aba {0} larga demais: {1}".format(ws.title, sum(WIDTHS))
+
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = "4:4"
 
     if resumo_label:
         SHEETS.append((ws.title, tr, resumo_label, grupo))
@@ -149,7 +168,7 @@ make_sheet("02 ELETRICA", "02 · ELÉTRICA", [
     ("Geral", "Ponto de luz no teto/forro e ponto de luz na parede (comandos A a S da planta)", "pág. 6", "pt", 19.0, 0, 160.0, "Eletricista ABC", "", "Estimativa", "Inclui os pontos que alimentam os perfis de LED"),
     ("Marcenaria", "Ponto de interruptor botão redondo embutido em marcenaria (acendimento dos LEDs)", "pág. 6", "pt", 6.0, 0, 185.0, "Eletricista ABC", "", "Estimativa", "Compatibilizar com o projeto de marcenaria"),
     ("Sala/Suíte", "Ponto de rede simples e ponto de televisão", "pág. 6-7", "pt", 4.0, 0, 190.0, "Eletricista ABC", "", "Estimativa", "2 pontos de rede + 2 pontos de TV"),
-    ("Sala/Suíte", "Infraestrutura elétrica dedicada para ar-condicionado (18.000 e 9.000 BTU/h)", "pág. 8", "pt", 2.0, 0, 420.0, "Eletricista ABC", "", "Estimativa", "Ponto da sala já definido pela construtora — conferir bitola"),
+    ("Sala/Suíte", "Circuito elétrico dedicado para a condensadora do multi bi-split (23.000 BTU/h, 220 V)", "pág. 8", "pt", 1.0, 0, 480.0, "Eletricista ABC", "", "Estimativa", "Com multi-split é 1 circuito só, e não 2: a alimentação vai na condensadora e as evaporadoras são alimentadas pelo cabo de interligação. Ponto da sala já definido pela construtora — conferir bitola e se comporta a condensadora única"),
     ("Geral", "Revisão e adequação do quadro de distribuição (novos disjuntores e DR)", "—", "vb", 1.0, 0, 1150.0, "Eletricista ABC", "", "Estimativa", "Compatibilizar com os pontos existentes (obs. da pág. 6)"),
     ("__SEC__", "MATERIAL"),
     ("Geral", "Cabos flexíveis 750 V (1,5 / 2,5 / 4,0 e 6,0 mm²), eletrodutos, caixas 4x2 e 4x4, conduletes e fixação", "—", "vb", 1.0, 3200.0, 0, "Atacado elétrico ABC", "", "Estimativa", "Quantitativo fechado após levantamento de circuitos in loco"),
@@ -351,13 +370,13 @@ make_sheet("12 ELETRODOMESTICOS", "12 · ELETRODOMÉSTICOS E ELETRÔNICOS", [
 # ----------------------------------------------------------------------------
 # 13 AR-CONDICIONADO
 # ----------------------------------------------------------------------------
-make_sheet("13 AR-CONDICIONADO", "13 · AR-CONDICIONADO — Fujitsu Airstage Premium, quente e frio", [
-    ("Área social", "Ar-condicionado split hi-wall inverter Fujitsu Airstage Premium 18.000 BTU/h, quente e frio, R-32, 220 V", "pág. 8 (alterado)", "un", 1.0, 6200.0, 0, "Leveros / Frigelar / CentralAr", "https://www.leveros.com.br/ar-condicionado-split-hw-inverter-fujitsu-airstage-premium-18-000-btus-r-32-quentefrio-220v", "Estimativa", "Versão só frio (ASBG18CMBA) cotada a R$ 5.609,00; a quente e frio fica acima. Ponto já definido pela construtora"),
-    ("Suíte", "Ar-condicionado split hi-wall inverter Fujitsu Airstage Premium 9.000 BTU/h, quente e frio, R-32, 220 V (ASBG09KMBA / AOBG09KMCA)", "pág. 8 (alterado)", "un", 1.0, 2879.60, 0, "Zoom (menor preço)", "https://www.zoom.com.br/ar-condicionado/ar-condicionado-split-hi-wall-fujitsu-premium-9000-btus-quente-frio-inverter-asbg09kmba-aobg09kmca", "Cotado", "Selo Procel Ouro, INMETRO A. Atende ambiente de até ~15 m² (suíte tem 11,54 m²)"),
-    ("Área social", "Instalação do split de 18.000 BTU/h: tubulação frigorígena até 3 m, dreno, suporte, vácuo e carga", "pág. 8", "un", 1.0, 0, 1450.0, "Instalador ABC", "", "Estimativa", ""),
-    ("Suíte", "Instalação do split de 9.000 BTU/h: tubulação frigorígena até 3 m, dreno, suporte, vácuo e carga", "pág. 8", "un", 1.0, 0, 1150.0, "Instalador ABC", "", "Estimativa", ""),
-    ("Geral", "Material adicional: tubulação frigorígena excedente, isolamento, canaleta e infra de dreno", "pág. 8", "vb", 1.0, 950.0, 0, "Instalador ABC", "", "Estimativa", "Quantidade depende da distância até a condensadora — medir in loco"),
-    ("Geral", "Compatibilização das evaporadoras com o forro de gesso e a marcenaria", "pág. 4 e 8", "vb", 1.0, 0, 380.0, "Instalador ABC", "", "Estimativa", "Conferir dimensões das evaporadoras Fujitsu contra os pontos da pág. 8"),
+make_sheet("13 AR-CONDICIONADO", "13 · AR-CONDICIONADO — Fujitsu Airstage multi bi-split, quente e frio (1 condensadora, 2 evaporadoras)", [
+    ("Área social + Suíte", "Kit multi bi-split inverter Fujitsu Airstage, quente e frio, 220 V: 1 condensadora AOBG24LAT3 de 23.000 BTU/h + 1 evaporadora hi-wall de 18.000 (área social) + 1 evaporadora hi-wall de 9.000 (suíte)", "pág. 8 (alterado)", "cj", 1.0, 12900.0, 0, "CentralAr", "https://www.centralar.com.br/p/ar-condicionado-multi-bi-split-fujitsu-inverter-1x9000-1x18000-btus-hw-220v-quente-frio-1f-aobg24lat3", "Estimativa", "A loja não publica o preço. Dois splits individuais R-32 sairiam por R$ 9.080 em equipamento — o multi custa mais, e a contrapartida é ocupar um único espaço de condensadora. Não cabe usar a condensadora de 18.000 (AOBG18LAC2): ela só aceita evaporadoras somando entre 14.000 e 24.000 BTU/h, e aqui a soma é 27.000"),
+    ("Área social + Suíte", "Instalação do sistema multi: fixação das 2 evaporadoras e da condensadora, interligação frigorígena e elétrica, vácuo, carga e testes", "pág. 8", "cj", 1.0, 0, 2900.0, "Instalador ABC", "", "Estimativa", "Multi-split custa mais para instalar que dois splits individuais: são duas linhas frigorígenas independentes convergindo numa única condensadora"),
+    ("Área social + Suíte", "Tubulação frigorígena excedente (além dos 3 m inclusos), com isolamento — 2 linhas independentes", "pág. 8", "m", 12.0, 95.0, 0, "Instalador ABC", "", "Estimativa", "Faixa de mercado 2026: R$ 70 a R$ 120 por metro adicional. Metragem real só sai medindo a distância de cada evaporadora até a condensadora"),
+    ("Geral", "Suportes da condensadora, infra de dreno, canaleta e acabamento", "pág. 8", "vb", 1.0, 850.0, 0, "Instalador ABC", "", "Estimativa", ""),
+    ("Geral", "Compatibilização das evaporadoras com o forro de gesso e a marcenaria", "pág. 4 e 8", "vb", 1.0, 0, 380.0, "Instalador ABC", "", "Estimativa", "Conferir as dimensões das evaporadoras Fujitsu contra os pontos da pág. 8 e contra o forro antes de fechar o gesso"),
+    ("Área social", "DIMENSIONAMENTO CONFERIDO — 18.000 BTU/h para a área social não é exagero (linha informativa, sem custo)", "pág. 8", "vb", 1.0, 0, 0, "—", "", "Cálculo", "Carga térmica da área social (20,73 m², pé-direito 2,50 m): base de 20,73 m² x 700 BTU/h·m² = 14.511 · cozinha integrada (forno elétrico 50 L, cooktop, geladeira 490 L) = +2.500 · ocupação acima de 2 pessoas = +1.800. Total estimado ~18.800 BTU/h. Um equipamento de 12.000 ficaria claramente subdimensionado num ambiente que integra estar, jantar e cozinha"),
 ], "13 · Ar-condicionado")
 
 # ----------------------------------------------------------------------------
@@ -417,7 +436,7 @@ ws17 = make_sheet("17 FORA DE ESCOPO", "17 · FORA DE ESCOPO — QUARTO DE HÓSP
     ("Quarto 02", "Persiana romana blackout texturizado, off white, cordinha do lado direito", "pág. 17", "m²", 3.52, 480.0, 95.0, "Persianet / tapeçaria", "", "Estimativa", "Deve ultrapassar 10 cm de cada lado da janela"),
 ], "17 · Fora de escopo (opcional)", grupo="OPCIONAL")
 for rr in range(5, ws17.max_row):
-    for cc in range(1, 16):
+    for cc in range(1, len(HEADERS) + 1):
         cell = ws17.cell(row=rr, column=cc)
         if cell.fill.fgColor.rgb in (None, "00000000"):
             cell.fill = PatternFill("solid", fgColor=C_OPT)
@@ -575,9 +594,9 @@ cs.sheet_view.showGridLines = False
 cs["A1"] = "19 · COTAÇÕES PESQUISADAS — auditoria dos preços usados na planilha"
 cs["A1"].font = Font(name=FONT, size=13, bold=True, color="FFFFFF")
 cs["A1"].fill = PatternFill("solid", fgColor=C_TITLE)
-cs.merge_cells("A1:F1")
+cs.merge_cells("A1:E1")
 cs.row_dimensions[1].height = 26
-ch = ["Item cotado", "Loja / fonte", "Preço apurado (R$)", "Data da consulta", "Link", "Observação"]
+ch = ["Item cotado", "Loja / fonte (clique para abrir)", "Preço apurado (R$)", "Data da consulta", "Observação"]
 for i, h in enumerate(ch, start=1):
     c = cs.cell(row=3, column=i, value=h)
     c.font = Font(name=FONT, size=10, bold=True, color="FFFFFF")
@@ -593,8 +612,11 @@ COT = [
     ("Micro-ondas Philco PMO30P 28 L", "Magazine Luiza / Casas Bahia", 921.11, "https://www.casasbahia.com.br/micro-ondas-philco-28-litros-limpa-facil-1100w-preto-pmo30p-127v/p/1576052602", "Há anúncios de PMO30 (sem o P) bem mais baratos — não é o mesmo modelo"),
     ("Robô Xiaomi Robot Vacuum H50 com base", "Saldão Center / Mega Eletrônicos", 2248.12, "https://www.amazon.com.br/Aspirador-Vacuum-Autoesvaziamento-Branco-BHR08GUEU/dp/B0GYW68HVQ", "Modelo BHR08GUEU, bivolt, LiDAR, 10.000 Pa, base de autoesvaziamento"),
     ("Smart TV Samsung 50\" Crystal UHD 4K U8100F", "Amazon", 1899.00, "https://www.samsung.com/br/tvs/uhd-4k-tv/u8600f-50-inch-crystal-uhd-4k-smart-tv-un50u8600fgxzd/", "Preço de oferta; 2 unidades no projeto"),
-    ("Fujitsu Airstage Premium 9.000 BTU/h quente e frio", "Zoom (menor preço)", 2879.60, "https://www.zoom.com.br/ar-condicionado/ar-condicionado-split-hi-wall-fujitsu-premium-9000-btus-quente-frio-inverter-asbg09kmba-aobg09kmca", "ASBG09KMBA / AOBG09KMCA, R-32, Procel Ouro"),
-    ("Fujitsu Airstage Premium 18.000 BTU/h só frio (referência)", "Eletrofrig", 5609.00, "https://eletrofrig.com.br/produto/ar-condicionado-18-000-btus-split-high-wall-inverter-fujitsu-frio/", "Usado como base para estimar a versão quente e frio em R$ 6.200"),
+    ("Kit multi bi-split Fujitsu AOBG24LAT3 23.000 BTU/h QF (evap. 9.000 + 18.000)", "CentralAr", 0.00, "https://www.centralar.com.br/p/ar-condicionado-multi-bi-split-fujitsu-inverter-1x9000-1x18000-btus-hw-220v-quente-frio-1f-aobg24lat3", "É EXATAMENTE a configuração pedida: 1 condensadora, 2 evaporadoras. A loja não publica o preço — estimado em R$ 12.900. Chassi aceita até 3 evaporadoras"),
+    ("Fujitsu AOBG18LAC2 18.000 BTU/h, 2 ambientes (descartada)", "General do Brasil (catálogo)", 0.00, "https://www.generalww.com/br/products/multi/2-3-4rooms/aobg18lac2.html", "NÃO SERVE: só aceita evaporadoras somando entre 14.000 e 24.000 BTU/h; o projeto precisa de 18.000 + 9.000 = 27.000"),
+    ("Fujitsu Airstage Premium 9.000 BTU/h quente e frio, split individual (referência)", "Zoom (menor preço)", 2879.60, "https://www.zoom.com.br/ar-condicionado/ar-condicionado-split-hi-wall-fujitsu-premium-9000-btus-quente-frio-inverter-asbg09kmba-aobg09kmca", "ASBG09KMBA / AOBG09KMCA, R-32, Procel Ouro. Base do comparativo com o multi"),
+    ("Fujitsu Airstage Premium 18.000 BTU/h só frio, split individual (referência)", "Eletrofrig", 5609.00, "https://eletrofrig.com.br/produto/ar-condicionado-18-000-btus-split-high-wall-inverter-fujitsu-frio/", "A versão quente e frio ficaria em ~R$ 6.200. Dois individuais somariam R$ 9.080 em equipamento"),
+    ("Instalação de ar-condicionado — referência de mão de obra", "Lar Pontual / DBG (tabelas SP 2026)", 0.00, "https://larpontual.com.br/portal/valor-instalacao-ar-condicionado", "Instalação de R$ 450 a R$ 3.200 conforme complexidade. Tubulação além dos 3 m padrão: R$ 70 a R$ 120 por metro"),
     ("Porcelanato Damme Bosco Bétula 20x121 (caixa 2,19 m²)", "Construmarques", 166.35, "https://www.construmarques.com.br/pisos-e-revestimentos/porcelanatos/porcelanatos-externos", "3x de R$ 55,45 sem juros, 5% off no PIX. Equivale a R$ 75,96/m²"),
     ("Porcelanato Eliane Areia 84x84 acetinado (caixa 2,12 m²)", "Telhanorte", 133.56, "https://www.telhanorte.com.br/porcelanato-areia-acetinado-84x84cm-retificado-caixa-2-12m2-eliane-2513811/p", "R$ 63,00/m². Leroy: R$ 137,59/cx"),
     ("Porcelanato Biancogres Travertino Clássico Satin 80x80 (caixa 2,60 m²)", "Casa Rossi", 207.74, "https://www.casarossi.com.br/pisos-e-revestimentos/porcelanatos/acetinado/porcelanato-retificado-biancogres-80x80cm-acetinado-travertino-classico-satin-2-60m", "Com desconto vai a R$ 181,74/cx (R$ 69,90/m²)"),
@@ -619,20 +641,23 @@ for nome, loja, preco, link, obs in COT:
     cs.cell(row=r, column=3, value=preco if preco else None)
     cs.cell(row=r, column=3).number_format = BRL
     cs.cell(row=r, column=4, value=DATA_HOJE)
-    cs.cell(row=r, column=5, value=link)
-    cs.cell(row=r, column=5).hyperlink = link
-    cs.cell(row=r, column=5).font = Font(name=FONT, size=8, color="0563C1", underline="single")
-    cs.cell(row=r, column=6, value=obs)
-    for i in range(1, 7):
+    cs.cell(row=r, column=5, value=obs)
+    for i in range(1, 6):
         c = cs.cell(row=r, column=i)
         c.border = BORDER
-        if i != 5:
-            c.font = Font(name=FONT, size=9)
-        c.alignment = Alignment(vertical="top", wrap_text=(i in (1, 6)))
+        c.font = Font(name=FONT, size=9)
+        c.alignment = Alignment(vertical="top", wrap_text=(i in (1, 5)))
+    # o link fica no nome da loja, para a aba caber na tela sem rolagem
+    cs.cell(row=r, column=2).hyperlink = link
+    cs.cell(row=r, column=2).font = Font(name=FONT, size=9, color="0563C1", underline="single")
     r += 1
-for col, w in zip("ABCDEF", [56, 30, 18, 15, 60, 62]):
+for col, w in zip("ABCDE", [58, 34, 16, 14, 78]):
     cs.column_dimensions[col].width = w
 cs.freeze_panes = "A4"
+cs.page_setup.orientation = "landscape"
+cs.page_setup.fitToWidth = 1
+cs.page_setup.fitToHeight = 0
+cs.sheet_properties.pageSetUpPr.fitToPage = True
 
 # ----------------------------------------------------------------------------
 # 20 PREMISSAS
@@ -666,9 +691,21 @@ PREM = [
     ("Marmoraria também depende de medição",
      "Áreas desenvolvidas de Quartzo Stellar e Pure White foram estimadas a partir das vistas da pág. 18 e 19, incluindo saias de 4, 5 e 6 cm e sóculo de 10 cm.",
      "Marmorarias só medem depois da marcenaria instalada. Recortes e furos foram lançados em linhas próprias porque são cobrados à parte."),
-    ("Substituição do ar-condicionado",
-     "O projeto (pág. 8) especifica apenas as capacidades: 18.000 BTU/h na área social (ponto já definido pela construtora) e 9.000 BTU/h na suíte. O cliente definiu Fujitsu Airstage Premium quente e frio, em dois splits individuais.",
-     "Conferir as dimensões das evaporadoras Fujitsu contra os pontos da pág. 8 e contra o forro de gesso antes de fechar a compra."),
+    ("Ar-condicionado: multi bi-split em vez de dois splits individuais",
+     "O projeto (pág. 8) especifica apenas as capacidades: 18.000 BTU/h na área social e 9.000 BTU/h na suíte. O cliente definiu Fujitsu quente e frio com UMA condensadora e DUAS evaporadoras. O produto que atende exatamente isso é a condensadora AOBG24LAT3 de 23.000 BTU/h com evaporadoras hi-wall de 18.000 e 9.000. A condensadora de 18.000 (AOBG18LAC2) não serve: só aceita evaporadoras somando entre 14.000 e 24.000 BTU/h, e aqui a soma é 27.000.",
+     "Conferir as dimensões das evaporadoras contra os pontos da pág. 8 e contra o forro de gesso antes de fechar a compra."),
+    ("Dimensionamento de 18.000 BTU/h para a área social está correto",
+     "Cálculo de carga térmica da área social (20,73 m², pé-direito 2,50 m): base de 20,73 m² x 700 BTU/h·m² = 14.511 BTU/h · cozinha integrada, com forno elétrico de 50 L, cooktop e geladeira de 490 L = +2.500 · ocupação acima de 2 pessoas (mesa de jantar e sofá) = +1.800. Carga estimada de aproximadamente 18.800 BTU/h.",
+     "Nenhuma. 18.000 BTU/h é o tamanho certo, se algo é o mínimo. Um equipamento de 12.000 ficaria subdimensionado num ambiente que integra estar, jantar e cozinha. A suíte, com 11,54 m², fecha bem com 9.000."),
+    ("Multi-split usa gás R-410A, e não R-32",
+     "A linha multi-split da Fujitsu no Brasil trabalha com R-410A. Os splits individuais da linha Premium usam R-32, que é mais moderno e tem GWP bem menor. O R-410A está em processo de phase-down.",
+     "Decisão consciente do cliente pela condensadora única. Considerar que gás e peças de reposição do R-410A tendem a encarecer ao longo da vida do equipamento."),
+    ("Fator de simultaneidade e ponto único de falha do multi-split",
+     "A condensadora de 23.000 BTU/h atende evaporadoras que somam 27.000 BTU/h — cerca de 117% de sobrealocação. Isso é normal e permitido em multi-split, mas significa que, com os dois ambientes no máximo ao mesmo tempo, cada um entrega um pouco menos que o nominal. Além disso, se a condensadora parar, os dois ambientes param juntos.",
+     "Na prática doméstica sala e suíte raramente pedem carga máxima ao mesmo tempo. Ponto positivo: a AOBG24LAT3 é chassi de até 3 ambientes, então sobra uma porta para climatizar o quarto 02 no futuro sem trocar a condensadora."),
+    ("Infraestrutura do multi-split precisa ser conferida in loco",
+     "O ponto de ar-condicionado da área social já foi definido pela construtora (pág. 8). O sistema multi exige que as DUAS linhas frigorígenas cheguem a uma única condensadora, e a alimentação elétrica passa a ser um único circuito dedicado na condensadora (as evaporadoras são alimentadas pelo cabo de interligação).",
+     "Verificar se a infra deixada pela construtora comporta as duas linhas convergindo num só ponto de condensadora e se a bitola do circuito atende a condensadora de 23.000 BTU/h."),
     ("Substituição do robô aspirador",
      "O projeto (pág. 27) especifica o Xiaomi Robot Vacuum S20+. O cliente trocou pelo Xiaomi H50 com base de autoesvaziamento (BHR08GUEU).",
      "A base de autoesvaziamento é maior que a do S20+. CONFERIR o nicho do robô aspirador previsto na marcenaria (pág. 18 e 21) antes de fechar a marcenaria."),
@@ -708,11 +745,15 @@ for i, (assunto, achado, acao) in enumerate(PREM, start=1):
         c.border = BORDER
         c.font = Font(name=FONT, size=9, bold=(cc == 2))
         c.alignment = Alignment(vertical="top", wrap_text=True)
-    ps.row_dimensions[r].height = 78
+    ps.row_dimensions[r].height = 92
     r += 1
-for col, w in zip("ABCD", [5, 34, 88, 76]):
+for col, w in zip("ABCD", [5, 30, 92, 72]):
     ps.column_dimensions[col].width = w
 ps.freeze_panes = "A4"
+ps.page_setup.orientation = "landscape"
+ps.page_setup.fitToWidth = 1
+ps.page_setup.fitToHeight = 0
+ps.sheet_properties.pageSetUpPr.fitToPage = True
 
 # ordem das abas: RESUMO primeiro, depois as frentes, e por fim COTACOES e PREMISSAS
 ordem = ["00 RESUMO"] + [s for s in WB.sheetnames if s not in ("00 RESUMO", "19 COTACOES", "20 PREMISSAS")] \
